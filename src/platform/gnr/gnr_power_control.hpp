@@ -154,6 +154,9 @@ class GNRPowerControl : public PowerControl
     bool shouldRunG3SoftSequence();
     /** Returns true if all three G3Soft GPIOs are present in the JSON config. */
     bool hasG3SoftSignals();
+    /** Pulse RtcClear if the IPMI CMOSClear boot flag is set, then reset the
+     * flag. */
+    void clearCmos();
     /**
      * @brief Read the destination MCTP EID from the host config JSON
      *
