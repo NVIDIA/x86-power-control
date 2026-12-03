@@ -17,7 +17,9 @@
 #include <cstring>
 #include <fstream>
 #include <stdexcept>
+#include <thread>
 #include <type_traits>
+#include <variant>
 
 namespace power_control
 {
@@ -669,9 +671,72 @@ void GNRPowerControl::startPowerButtonDelay()
         std::bind_front(&GNRPowerControl::onGNRPowerOnTimer, this));
 }
 
+void GNRPowerControl::clearCmos()
+{
+    using namespace std::chrono_literals;
+    constexpr auto bootPath = "/xyz/openbmc_project/control/host0/boot";
+    constexpr auto bootFlagsIntf = "xyz.openbmc_project.Control.Boot.Flags";
+
+    auto rtcClear = powerSignalMap.find("RtcClear");
+    if (rtcClear == powerSignalMap.end())
+    {
+        return;
+    }
+
+    std::variant<bool> cmosClear;
+    try
+    {
+        auto method =
+            conn->new_method_call("xyz.openbmc_project.Settings", bootPath,
+                                  "org.freedesktop.DBus.Properties", "Get");
+        method.append(bootFlagsIntf, "CMOSClear");
+        conn->call(method).read(cmosClear);
+    }
+    catch (const std::exception& e)
+    {
+        lg2::error("GNR: failed to read CMOSClear: {ERROR}", "ERROR", e);
+        return;
+    }
+    if (!std::get<bool>(cmosClear))
+    {
+        return;
+    }
+
+    auto config = rtcClear->second;
+    auto pulse = getTimeoutWithDefault("RtcClearPulseMs", 10ms);
+    lg2::info("GNR: CMOS clear requested, pulsing RtcClear for {MS}ms", "MS",
+              pulse.count());
+    if (!setGPIOOutput(config, config->polarity))
+    {
+        lg2::error("GNR: failed to assert RtcClear");
+        return;
+    }
+    std::this_thread::sleep_for(pulse);
+    if (!setGPIOOutput(config, !config->polarity))
+    {
+        lg2::error("GNR: failed to de-assert RtcClear");
+        return;
+    }
+
+    // Otherwise every later power on would clear the RTC again.
+    conn->async_method_call(
+        [](boost::system::error_code ec) {
+        if (ec)
+        {
+            lg2::error("GNR: failed to reset CMOSClear: {ERROR}", "ERROR",
+                       ec.message());
+        }
+    },
+        "xyz.openbmc_project.Settings", bootPath,
+        "org.freedesktop.DBus.Properties", "Set", bootFlagsIntf, "CMOSClear",
+        std::variant<bool>{false});
+}
+
 void GNRPowerControl::powerOn()
 {
     lg2::info("GNR powerOn() entered");
+
+    clearCmos();
 
     if (!shouldRunG3SoftSequence())
     {
