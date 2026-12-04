@@ -376,29 +376,29 @@ void VRPowerControl::handlePowerStateOn(Event event)
         case Event::powerCycleRequest:
             lg2::info(
                 "Forceful Power Cycle Request received. Initiating forceful shutdown");
-            action = PowerAction::POWER_CYCLE;
-            handleShutdownRequest(Event::powerOffRequest);
+            handleShutdownRequest(Event::powerOffRequest,
+                                  PowerAction::POWER_CYCLE);
             break;
 
         case Event::gracefulPowerCycleRequest:
             lg2::info(
                 "Graceful Power Cycle Request received. Initiating graceful shutdown");
-            action = PowerAction::GRACEFUL_POWER_CYCLE;
-            handleShutdownRequest(Event::gracefulPowerCycleRequest);
+            handleShutdownRequest(Event::gracefulPowerCycleRequest,
+                                  PowerAction::GRACEFUL_POWER_CYCLE);
             break;
 
         case Event::gracefulResetRequest:
             lg2::info(
                 "Graceful warm reboot requested. Initiating graceful shutdown request then warm reset sequence");
-            action = PowerAction::GRACEFUL_WARM_REBOOT;
-            handleShutdownRequest(Event::gracefulResetRequest);
+            handleShutdownRequest(Event::gracefulResetRequest,
+                                  PowerAction::GRACEFUL_WARM_REBOOT);
             break;
 
         case Event::resetRequest:
             // Safe stating PHYs: (SHDN_FORCE & SHDN_OK) then toggle Pre System
             // Reset signals
-            action = PowerAction::FORCE_WARM_REBOOT;
-            handleShutdownRequest(Event::powerOffRequest);
+            handleShutdownRequest(Event::powerOffRequest,
+                                  PowerAction::FORCE_WARM_REBOOT);
             break;
 
         case Event::powerButtonPressed:
@@ -508,7 +508,8 @@ void VRPowerControl::handleWaitForPDBMainPowerOff(Event event)
 // HELPER FUNCTIONS (moved from platform, shared by all VR platforms)
 // =============================================================================
 
-void VRPowerControl::handleShutdownRequest(Event event)
+void VRPowerControl::handleShutdownRequest(Event event,
+                                           PowerAction requestedAction)
 {
     bool isForceful = (event == Event::powerOffRequest);
     std::string shutdownType = isForceful ? "Forceful" : "Graceful";
@@ -548,15 +549,14 @@ void VRPowerControl::handleShutdownRequest(Event event)
         }
     }
 
-    // Preserve power cycle / force warm reboot context; only set action for
-    // direct shutdown requests
-    if (action != PowerAction::POWER_CYCLE &&
-        action != PowerAction::GRACEFUL_POWER_CYCLE &&
-        action != PowerAction::FORCE_WARM_REBOOT &&
-        action != PowerAction::GRACEFUL_WARM_REBOOT)
-    {
-        action = isForceful ? PowerAction::FORCE_OFF : PowerAction::GRACE_OFF;
-    }
+    // Commit the operation only after graceful admission succeeds. Rejected
+    // requests must not leave an action for a later shutdown to inherit.
+    // Composite operations pass their action explicitly; direct requests must
+    // not preserve unrelated state from an earlier operation.
+    action =
+        requestedAction != PowerAction::NONE
+            ? requestedAction
+            : (isForceful ? PowerAction::FORCE_OFF : PowerAction::GRACE_OFF);
 
     if (action == PowerAction::FORCE_WARM_REBOOT)
     {
@@ -710,9 +710,8 @@ void VRPowerControl::handlePowerCycleWhenOff(Event event)
             "{CYCLE_TYPE} Power cycle requested but Board 0 Run Power PG is not de-asserted. "
             "Initiating Host {SHUTDOWN_TYPE} Shutdown first",
             "CYCLE_TYPE", cycleType, "SHUTDOWN_TYPE", cycleType);
-        action = cycleAction;
         setPowerState(PowerState::on);
-        handleShutdownRequest(shutdownEvent);
+        handleShutdownRequest(shutdownEvent, cycleAction);
     }
 }
 

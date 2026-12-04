@@ -814,14 +814,18 @@ class VRPowerControl : public PowerControl
      * @brief Handle shutdown request (forceful or graceful) from
      * PowerState::on
      *
-     * Validates graceful operations (CPU Boot Done check), sets the action,
-     * calls the virtual isSystemPowerOff() to decide whether to initiate CPU
+     * Validates graceful operations (CPU Boot Done check) before committing
+     * the requested action. Rejection leaves the existing action unchanged.
+     * Once admitted, calls the virtual isSystemPowerOff() to initiate CPU
      * shutdown or transition directly to off/power-cycle-delay.
      *
      * @param event powerOffRequest (forceful) or gracefulPowerOffRequest /
      *              gracefulPowerCycleRequest / gracefulResetRequest (graceful)
+     * @param requestedAction Explicit composite operation, or NONE to select
+     *                        FORCE_OFF / GRACE_OFF for a direct request.
      */
-    void handleShutdownRequest(Event event);
+    void handleShutdownRequest(Event event,
+                               PowerAction requestedAction = PowerAction::NONE);
 
     /**
      * @brief Initiate CPU shutdown sequence

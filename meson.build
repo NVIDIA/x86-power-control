@@ -123,11 +123,18 @@ executable(
 )
 
 python = import('python').find_installation('python3')
+test_cpp = meson.get_compiler('cpp', native: true)
 test(
     'nvl72-shutdown-state',
     python,
     args: files('test/nvl72_shutdown_state_test.py'),
-    env: {'CXX': cpp.cmd_array()[0]},
+    env: {'CXX': test_cpp.cmd_array()[0]},
+)
+test(
+    'vr-shutdown-admission',
+    python,
+    args: files('test/vr_shutdown_admission_test.py'),
+    env: {'CXX': test_cpp.cmd_array()[0]},
 )
 
 systemd = dependency('systemd')
