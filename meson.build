@@ -121,6 +121,15 @@ executable(
     install_dir: get_option('bindir'),
 )
 
+python = import('python').find_installation('python3')
+test_cpp = meson.get_compiler('cpp', native: true)
+test(
+    'vr-shutdown-admission',
+    python,
+    args: files('test/vr_shutdown_admission_test.py'),
+    env: {'CXX': test_cpp.cmd_array()[0]},
+)
+
 systemd = dependency('systemd')
 if systemd.found()
     if build_platform_power_cycle
